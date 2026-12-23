@@ -1,0 +1,13 @@
+{
+  "name": "assassin",
+  "version": "0.1.0",
+  "description": "Secret targets, secret tasks, one night. A phone companion for playing Assassin at a party.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/rules.test.js && node test/server.test.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": { "pg": "^8.13.0" },
+  "license": "MIT"
+}

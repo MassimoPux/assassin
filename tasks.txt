@@ -1,0 +1,78 @@
+# One task per line. Each finishes the sentence "Get them to ..."
+# Lines starting with # are ignored. Edit freely; changes apply to tasks dealt after a redeploy.
+hand you a drink
+tell you what time it is
+take a photo of you
+show you a photo of a pet
+say the word "banana"
+say the word "suspicious"
+say the name of a country starting with S
+sing or hum part of a song
+do an accent
+high-five you
+shake your hand
+fist-bump you
+arm-wrestle you
+play rock paper scissors with you
+thumb-wrestle you
+hold something of yours while your hands are full
+tie or untie a shoelace
+put on someone else's hat, glasses or jacket
+take off a piece of jewellery, a watch or a hat to show you
+show you their phone wallpaper
+show you a video on their phone
+play you a song on their phone
+look something up for you
+read something aloud to you
+spell a word for you
+help you do a sum
+draw something
+write something down for you
+teach you a word in another language
+teach you a dance move
+show you a party trick
+tell you a joke
+tell you a story from their childhood
+tell you their middle name
+tell you their star sign
+tell you their first job
+tell you the worst movie they've ever seen
+recommend you a TV show
+rank three things for you
+explain the rules of a game to you
+settle an argument between you and someone else
+guess your age, height or shoe size
+guess a number you're thinking of
+compare hand sizes with you
+stand back to back with you to compare heights
+balance on one leg
+do a push-up, squat or star jump
+touch their own nose
+close their eyes
+cross their fingers
+clap
+whistle
+do an animal impression
+do an impression of a celebrity
+do an impression of someone at the party
+smell something
+swap seats with you
+move so you can get past, twice in a row
+follow you into another room
+go outside with you
+open a jar, bottle or packet for you
+pass you a snack
+try a bite of something you chose
+make you a snack or a drink
+throw something to you
+catch something you throw
+take something out of their pocket
+lend you a pen, charger or hair tie
+check whether you have something in your teeth
+fix your collar, tag or hair
+agree with you that a hot dog is a sandwich
+apologise to you
+thank you three times in one conversation
+say your full name
+toast with you
+pose for a selfie with you
