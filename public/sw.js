@@ -2,7 +2,8 @@
 // Keeps a copy of the app on the phone so it opens with no signal, or while the
 // server is still waking up. Game data is never cached here (app.js handles that).
 const CACHE = 'assassin-__VERSION__';
-const FILES = ['/', '/style.css?v=__VERSION__', '/app.js?v=__VERSION__', '/qrcode.js?v=__VERSION__', '/icon.svg', '/icon-180.png', '/app.webmanifest'];
+const FILES = ['/', '/style.css?v=__VERSION__', '/app.js?v=__VERSION__', '/qrcode.js?v=__VERSION__', '/icon.svg', '/icon-180.png', '/app.webmanifest',
+  '/doto.woff2', '/sometype-400.woff2', '/sometype-700.woff2', '/jersey-10.woff2'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 

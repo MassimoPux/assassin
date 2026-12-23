@@ -24,7 +24,7 @@ const stampFile = (f) => fs.readFileSync(path.join(PUBLIC, f), 'utf8').replace(/
 const STAMPED = { '/': ['text/html; charset=utf-8', stampFile('index.html')], '/sw.js': ['text/javascript; charset=utf-8', stampFile('sw.js')] };
 const TYPES = {
   '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml',
-  '.png': 'image/png', '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json',
 };
 
 const streams = new Map(); // code -> Set<{ res, secret }>

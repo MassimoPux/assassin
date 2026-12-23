@@ -1,3 +1,3 @@
 { "name": "Assassin", "short_name": "Assassin", "id": "/", "start_url": "/", "display": "standalone",
-  "background_color": "#101513", "theme_color": "#101513",
+  "background_color": "#000000", "theme_color": "#000000",
   "icons": [ { "src": "/icon-180.png", "sizes": "180x180", "type": "image/png" }, { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" } ] }

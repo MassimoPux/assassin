@@ -111,7 +111,7 @@ const OPT = {
 function home() {
   const code = (/^\/join\/(\d{4})/.exec(location.pathname) || [])[1] || '';
   const tab = S.tab;
-  return `<h1>Assassin</h1><p class="muted">Everyone has a target. Someone has you.</p>
+  return `<p class="muted"><span class="led"></span>Unregistered device</p><h1 class="logo">Assassin</h1><p>Everyone has a target.<br>Someone has you.</p>
   ${tab === 'join' ? `<form data-form="join"><label for="gc">Game code</label><input id="gc" name="game" class="code" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="off" required value="${code}">
     <label for="nm">Your name</label><input id="nm" name="name" maxlength="16" autocomplete="given-name" required>
     <p></p><button class="go">Join game</button></form>
@@ -126,7 +126,7 @@ function home() {
 function lobby(v) {
   const h = v.me.host, link = `${location.origin}/join/${v.game}`;
   const q = qrcode(0, 'M'); q.addData(link); q.make();
-  return `<div class="center"><p class="muted">Game code</p><div class="gamecode">${v.game}</div><div class="qr" aria-label="QR code to join">${q.createSvgTag({ scalable: true, margin: 1 })}</div></div>
+  return `<div class="center"><p class="muted">Game code</p><div class="gamecode dot-type">${v.game}</div><div class="qr" aria-label="QR code to join">${q.createSvgTag({ scalable: true, margin: 1 })}</div></div>
   <button data-act="share">Share join link</button>
   ${h && !v.durable ? '<div class="note warn">No database is connected, so this game could be lost if the server restarts. See the README to add one.</div>' : ''}
   <h2>${plural(v.players.length, 'player')}</h2>
@@ -153,14 +153,14 @@ function playing(v) {
   const isNew = seen.k !== `${v.game}.${v.round}.${m.seq}`;
   const pending = (load('claims') || []).some((c) => c.target === m.target.id && c.game === v.game);
   const warn = v.stallAt && v.stallAt - now() <= v.warnMs;
-  return `<div class="bar"><span class="alive"><b>${v.alive}</b>still alive</span><button data-act="menu">Menu${v.disputes && v.disputes.length ? ` (${v.disputes.length})` : ''}</button></div>
+  return `<div class="bar"><span><span class="led${isNew ? ' new' : ''}"></span>${v.alive} still alive</span><button data-act="menu">Menu${v.disputes && v.disputes.length ? ` (${v.disputes.length})` : ''}</button></div>
   ${warn ? `<div class="note warn">Everyone's target reshuffles in <b>${cd(v.stallAt)}</b> unless someone dies.</div>` : ''}
-  <button class="card" data-hold="target" aria-label="Hold to see your target and task"><div class="back"><span>Hold to see your target</span>${isNew ? `<div class="dot">${WHY[m.why] || 'Your first assignment'}</div>` : ''}</div>
-    <div class="face"><div class="big">${esc(m.target.name)}</div><div class="task">Get them to ${esc(m.task)}</div></div></button>
-  <p></p><div class="stack"><button class="go" data-act="kill" ${pending ? 'disabled' : ''}>${pending ? 'Kill waiting to send' : 'I got them'}</button>
+  <button class="card" data-hold="target" aria-label="Hold to see your target and task"><canvas data-dots="${esc(m.target.name)}" data-rows="46"></canvas>
+    <span class="under"><span class="back">Hold to see your target${isNew ? `<span class="new">${WHY[m.why] || 'Your first assignment'}</span>` : ''}</span><span class="face">Get ${esc(m.target.name)} to ${esc(m.task)}</span></span></button>
+  <div class="stack"><button class="go" data-act="kill" ${pending ? 'disabled' : ''}>${pending ? 'Kill waiting to send' : 'I got them'}</button>
   <button data-act="swap" ${sw.can ? '' : 'disabled'}>${sw.free ? 'Swap this task (free after a change)' : sw.can ? 'Swap this task' : m.swapMs ? `Next task swap in ${cd(sw.next)}` : 'Task swaps are off'}</button></div>
   <h2>If someone gets you</h2><p class="muted small">Quietly show them this code. Don't tell anyone else you're out.</p>
-  <button class="card mini" data-hold="code" aria-label="Hold to see your death code"><div class="back"><span>Hold to see your death code</span></div><div class="face"><div class="big">${m.code}</div></div></button>
+  <button class="card mini" data-hold="code" aria-label="Hold to see your death code"><span class="back">Hold for your death code</span><span class="face dot-type">${m.code}</span></button>
   ${v.endsAt ? `<p class="center muted small">Game ends in ${cd(v.endsAt)}</p>` : ''}
   ${v.settings.deaths === 'names' && v.alive < v.total ? `<h2>Out</h2><p class="muted">${v.players.filter((p) => !p.alive).map((p) => esc(p.name)).join(', ')}</p>` : ''}
   ${v.ring ? `<h2>Debug</h2>${v.ring.map((r) => `<div class="row"><span><b>${esc(r.name)}</b> hunts ${esc(r.target)}<br><span class="tag">${esc(r.task)}. Code ${r.code}</span></span><button data-act="do" data-type="botKill" data-id="${r.id}">Kill</button></div>`).join('')}<p></p><button data-act="do" data-type="debugReshuffle">Reshuffle now</button>` : ''}`;
@@ -168,7 +168,7 @@ function playing(v) {
 
 function dead(v) {
   const d = v.me.death;
-  return `<div class="bar"><span class="alive"><b>${v.alive}</b>still alive</span><button data-act="menu">Menu${v.disputes && v.disputes.length ? ` (${v.disputes.length})` : ''}</button></div>
+  return `<div class="bar"><span><span class="led off"></span>${v.alive} still alive</span><button data-act="menu">Menu${v.disputes && v.disputes.length ? ` (${v.disputes.length})` : ''}</button></div>
   <h1>You're out</h1>
   <p>${d.by ? `${esc(d.by)} got you${d.task ? '. Their task:' : '.'}` : 'You left the ring.'}</p>${d.task ? `<div class="note">Get them to ${esc(d.task)}</div>` : ''}
   <p class="muted">Keep it quiet. The rest of the party shouldn't know. You got ${plural(v.me.kills, 'kill')}, and the whole story is revealed here at the end.</p>
@@ -179,7 +179,7 @@ function dead(v) {
 function finished(v) {
   const e = v.end;
   return `<div class="bar"><span class="muted">${{ survivor: 'Last one standing', time: 'Time ran out', host: 'The host ended the game' }[e.reason]}</span><button data-act="menu">Menu${v.disputes && v.disputes.length ? ` (${v.disputes.length})` : ''}</button></div>
-  <h1>${esc(e.winners.join(' and '))} ${e.winners.length > 1 ? 'win' : 'wins'}</h1>
+  ${e.winners.length === 1 ? `<canvas class="winner" data-dots="${esc(e.winners[0])}" data-rows="30" data-win="${v.game}.${v.round}" aria-hidden="true"></canvas><h2 style="margin-top:0" class="center">${esc(e.winners[0])} wins</h2>` : `<h1>${esc(e.winners.join(' and '))} win</h1>`}
   <h2>How it happened</h2><ol class="chain">${e.log.map((x) => `<li><time>${time(x.at)}</time><br>${x.type === 'kill' ? `<b>${esc(x.killer)}</b> got <b>${esc(x.victim)}</b>${x.task ? `<br><span class="muted small">Get them to ${esc(x.task)}</span>` : ''}` : x.type === 'left' ? `${esc(x.victim)} left` : 'Everyone was reshuffled'}</li>`).join('') || '<li class="muted">Nobody died.</li>'}</ol>
   <h2>Kills</h2>${e.scores.map((s) => `<div class="row"><span>${esc(s.name)}${s.alive ? ' <span class="tag">survived</span>' : ''}</span><b>${s.kills}</b></div>`).join('')}
   <h2>The first ring</h2><p class="muted">${e.ring.map(esc).join(' → ')} → ${esc(e.ring[0])}</p>
@@ -195,8 +195,9 @@ function render() {
   if (S.holding || (a && a.tagName === 'SELECT' && $('#app').contains(a) && S.st && S.st.phase === 'lobby')) { S.dirty = true; return; }
   S.dirty = false;
   const v = S.st;
-  $('#app').innerHTML = !S.sess ? home() : S.lost ? lostScreen() : !v ? '<h1>Assassin</h1><p class="muted">Finding your seat…</p><button class="link" data-act="forget">Go to the start screen</button>'
+  $('#app').innerHTML = !S.sess ? home() : S.lost ? lostScreen() : !v ? '<h1 class="logo">Assassin</h1><p class="muted">Finding your seat…</p><button class="link" data-act="forget">Go to the start screen</button>'
     : v.phase === 'lobby' ? lobby(v) : v.phase === 'finished' ? finished(v) : v.me.alive ? playing(v) : dead(v);
+  document.querySelectorAll('canvas[data-dots]').forEach(setDots);
   banner();
 }
 const settle = () => { if (S.dirty) render(); };
@@ -209,13 +210,96 @@ setInterval(() => {
   if (again && !$('#sheet').open) render();
 }, 1000);
 
+// ---------- the dot display ----------
+
+// The loose ring is the same for every name, so it gives nothing away.
+const CALM = matchMedia('(prefers-reduced-motion: reduce)');
+const RING = (() => { let s = 77; const r = () => (s = (s * 16807) % 2147483647) / 2147483647; return Array.from({ length: 440 }, () => [r() * 6.2832, 0.5 + Math.pow(r(), 0.7) * 0.5, r() * 0.35]); })();
+
+// Draws a name from a true pixel font, one dot (or a whole block of dots) per
+// pixel, so the letters stay crisp. Tries every way of splitting the words and
+// keeps the biggest that fits; long names get a finer grid.
+const PX = 56 / 3; // the size at which one Jersey 10 pixel is exactly one canvas pixel
+function nameDots(name, rows) {
+  const words = name.split(/(?<=-)|\s+/).filter(Boolean);
+  const join = (w) => w.join(' ').replace(/- /g, '-');
+  const splits = [[join(words)]];
+  for (let i = 1; i < words.length; i++) splits.push([join(words.slice(0, i)), join(words.slice(i))]);
+  if (words.length > 2) splits.push(words);
+  const o = document.createElement('canvas'), q = o.getContext('2d', { willReadFrequently: true });
+  const setup = () => { q.font = `${PX}px Dots, Arial, sans-serif`; q.fillStyle = '#fff'; if ('fontKerning' in q) q.fontKerning = 'none'; };
+  setup();
+  let best;
+  for (const lines of splits) {
+    const w = Math.max(...lines.map((l) => Math.ceil(q.measureText(l).width))), h = 14 * lines.length - 2;
+    for (let k = 1; k <= 4; k++) {
+      const cols = Math.max(54, k * w + 2, Math.ceil(k * h * 54 / (rows * 0.92)));
+      const score = k / cols;
+      if (!best || score > best.score * 1.02) best = { lines, k, w, h, cols, score };
+    }
+  }
+  const { lines, k, w, h, cols } = best, H = Math.round(rows * cols / 54);
+  o.width = w + 2; o.height = h + 8; setup();
+  lines.forEach((l, i) => q.fillText(l, Math.round((w - q.measureText(l).width) / 2), 13 + i * 14));
+  const a = q.getImageData(0, 0, o.width, o.height).data, on = [];
+  const x0 = Math.floor((cols - k * w) / 2), y0 = Math.round((H - k * (14 * lines.length - 4)) / 2) - 3 * k;
+  for (let j = 0; j < o.height; j++) for (let i = 0; i < o.width; i++) if (a[(j * o.width + i) * 4 + 3] > 127) {
+    for (let v = 0; v < k; v++) for (let u = 0; u < k; u++) on.push([x0 + i * k + u, y0 + j * k + v]);
+  }
+  return { cols, on };
+}
+
+function setDots(c) {
+  const box = c.getBoundingClientRect(), x = c.getContext('2d');
+  const rows = Math.round(54 * box.height / box.width) || +c.dataset.rows;
+  const { cols, on } = nameDots(c.dataset.dots, rows);
+  const S2 = Math.min(3, window.devicePixelRatio || 1), W = c.width = Math.round(box.width * S2);
+  c.height = Math.round(box.height * S2);
+  const n = Math.max(on.length, RING.length), R = 54 * 0.42, k = rows / 46;
+  const cell = (g) => W / g;
+  c.t = c.t || 0;
+  c.paint = () => {
+    const u0 = cell(54), u1 = cell(cols);
+    x.clearRect(0, 0, c.width, c.height);
+    x.fillStyle = '#242424'; x.beginPath();
+    for (let j = 0; j < rows; j++) for (let i = 0; i < 54; i++) { x.moveTo((i + 0.5) * u0 + u0 * 0.2, (j + 0.5) * u0); x.arc((i + 0.5) * u0, (j + 0.5) * u0, u0 * 0.2, 0, 7); }
+    x.fill();
+    x.fillStyle = '#f4f4f2'; x.beginPath();
+    for (let i = 0; i < n; i++) {
+      const [t, rad, d] = RING[i % RING.length];
+      let u = Math.max(0, Math.min(1, (c.t - d) / 0.65)); u = u * u * (3 - 2 * u);
+      const ax = (Math.round(26.5 + Math.cos(t) * rad * R) + 0.5) * u0, ay = (Math.round(rows / 2 - 0.5 + Math.sin(t) * rad * R * k) + 0.5) * u0;
+      const p = i < on.length ? on[i] : null;
+      const px = p ? ax + ((p[0] + 0.5) * u1 - ax) * u : ax, py = p ? ay + ((p[1] + 0.5) * u1 - ay) * u : ay;
+      const r = p ? u0 * 0.43 + (u1 * 0.45 - u0 * 0.43) * u : u0 * 0.43 * (1 - u);
+      if (r > 0.1) { x.moveTo(px + r, py); x.arc(px, py, r, 0, 7); }
+    }
+    x.fill();
+    if (c.t < 0.3) { x.fillStyle = '#ff2b2b'; x.beginPath(); x.arc(27 * u0, rows / 2 * u0, u0 * 0.6, 0, 7); x.fill(); }
+  };
+  if (c.dataset.win) {
+    if (S.won === c.dataset.win) c.t = 1; else { S.won = c.dataset.win; c.paint(); return runDots(c, 1); }
+  }
+  c.paint();
+}
+function runDots(c, to) {
+  cancelAnimationFrame(c.raf);
+  if (CALM.matches) { c.t = to; return c.paint(); }
+  let last = performance.now();
+  const step = (t) => { c.t = Math.min(to, c.t + Math.max(0, t - last) / 330); last = t; c.paint(); if (c.t < to) c.raf = requestAnimationFrame(step); };
+  c.raf = requestAnimationFrame(step);
+}
+if (document.fonts) document.fonts.load('20px Dots').then(() => document.querySelectorAll('canvas[data-dots]').forEach(setDots)).catch(() => {});
+window.addEventListener('resize', () => document.querySelectorAll('canvas[data-dots]').forEach(setDots));
+
 // ---------- hold to reveal ----------
 
 function show(el) {
   S.holding = true; el.classList.add('show');
-  if (el.dataset.hold === 'target') { save('seen', { k: `${S.st.game}.${S.st.round}.${S.st.me.seq}` }); const d = $('.dot', el); if (d) d.remove(); }
+  if (el.dataset.hold === 'target') { save('seen', { k: `${S.st.game}.${S.st.round}.${S.st.me.seq}` }); for (const d of document.querySelectorAll('.card .new')) d.remove(); const l = $('.led.new'); if (l) l.classList.remove('new'); }
+  const c = $('canvas', el); if (c) runDots(c, 1);
 }
-function hide() { if (!S.holding) return; S.holding = false; document.querySelectorAll('.card.show').forEach((c) => c.classList.remove('show')); settle(); }
+function hide() { if (!S.holding) return; S.holding = false; document.querySelectorAll('.card.show').forEach((c) => { c.classList.remove('show'); const d = $('canvas', c); if (d) { d.t = 0; cancelAnimationFrame(d.raf); d.paint(); } }); settle(); }
 document.addEventListener('pointerdown', (e) => { const c = e.target.closest('[data-hold]'); if (c) show(c); });
 for (const t of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(t, hide);
 document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-hold]')) e.preventDefault(); });

@@ -51,6 +51,7 @@ The host can change the timings, time limit and death announcements in the lobby
 - `store.js`: saving to Postgres, or to files when running locally.
 - `server.js`: web server and live updates.
 - `public/`: the phone app. `sw.js` makes it open with no signal.
+- `public/*.woff2`: Doto, Sometype Mono and Jersey 10, all under the SIL Open Font License. Bundled so the game looks right offline.
 - `test/`: rules checks and an end-to-end test that crashes the server mid-game.
 
 ## Late and offline kills
