@@ -64,3 +64,9 @@ summary { min-height:46px; display:flex; align-items:center; cursor:pointer; tex
 #debug .toolbtn { background:none !important; box-shadow:inset 0 0 0 1.5px #777; }
 .debugging main { padding-bottom:calc(110px + env(safe-area-inset-bottom)); } .debugging #toasts { bottom:calc(80px + env(safe-area-inset-bottom)); }
 .trio { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; } .trio button { padding:10px 4px; }
+
+/* waking the server */
+.wake { min-height:calc(100dvh - 60px); display:flex; flex-direction:column; justify-content:center; text-align:center; padding-bottom:8vh; }
+.wake .ring { display:block; width:100%; aspect-ratio:54/46; } .wake h2 { margin:26px 0 4px; } .wake p { min-height:3em; text-wrap:balance; }
+.spin { display:inline-block; width:15px; height:15px; border:3px dotted #e8e8e6; border-radius:50%; vertical-align:-2px; margin-right:9px; animation:spin 2.4s linear infinite; } @keyframes spin { to { transform:rotate(1turn); } }
+@media (prefers-reduced-motion:reduce) { .spin { animation:none; } }

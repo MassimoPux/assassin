@@ -11,7 +11,7 @@ async function page(req) {
   const c = await caches.open(CACHE);
   const net = fetch(req).then((r) => { if (!r.ok || !r.headers.get('X-Assassin')) throw new Error('not the game'); return r; });
   net.catch(() => {});
-  const slow = new Promise((_, no) => setTimeout(() => no(new Error('slow')), 3500));
+  const slow = new Promise((_, no) => setTimeout(() => no(new Error('slow')), 2000));
   try { return await Promise.race([net, slow]); } catch { return (await c.match('/')) || net; }
 }
 self.addEventListener('fetch', (e) => {

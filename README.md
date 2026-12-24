@@ -61,6 +61,10 @@ Only the host can do this, and only for bots. If real players join a debug game,
 - `public/*.woff2`: Doto, Sometype Mono and Jersey 10, all under the SIL Open Font License. Bundled so the game looks right offline.
 - `test/`: rules checks and an end-to-end test that crashes the server mid-game.
 
+## When the server is asleep
+
+Render's free servers sleep after 15 quiet minutes and take about a minute to wake. Players with a target keep their screen, with a small strip on top. Everyone else sees a ring that fills while they wait. A phone opening the game for the very first time still gets Render's own loading page, because the app isn't stored on it yet.
+
 ## Late and offline kills
 
 Kills entered offline are saved on the phone and sent later with the time they happened. If B got C at 9:00 and A got B at 9:05, but A's arrives first, B still gets credit for C and A moves on to C's target. Kills made before a reshuffle still count after it.
