@@ -84,13 +84,22 @@ function createGame(code, now) {
   };
 }
 
-function addPlayer(g, rawName, now, bot = false) {
-  const name = String(rawName || '').trim().replace(/\s+/g, ' ').slice(0, 16);
+// Drops invisible and control characters, and never cuts an emoji in half: the
+// database refuses to store either.
+const cleanName = (s) => (typeof s === 'string'
+  ? [...s.normalize('NFC').replace(/\s+/gu, ' ').replace(/[\p{C}\u2800\u3164]/gu, '').trim()].slice(0, 16).join('').trim() : '');
+
+function addPlayer(g, rawName, now, bot = false, key = null) {
+  const name = cleanName(rawName);
+  // Same phone asking again because the first answer never arrived.
+  const again = typeof key === 'string' && /^[\w-]{16,64}$/.test(key) ? key : null;
+  const mine = again && g.players.find((p) => p.key === again && !p.gone);
+  if (mine) return mine;
   if (!name) throw new GameError('Enter your name.');
   if (g.phase !== 'lobby') throw new GameError('This game has already started. If you were in it, use your rejoin code.');
   if (g.players.length >= 40) throw new GameError('This game is full.');
   if (g.players.some((p) => p.name.toLowerCase() === name.toLowerCase())) throw new GameError('Someone already has that name. If it was you, use your rejoin code.');
-  const p = { id: crypto.randomBytes(5).toString('hex'), name, secret: token(), rejoin: rejoinCode(), bot };
+  const p = { id: crypto.randomBytes(5).toString('hex'), name, secret: token(), rejoin: rejoinCode(), bot, key: again };
   resetPlayer(p);
   g.players.push(p);
   if (!g.hostId) g.hostId = p.id;
@@ -190,8 +199,8 @@ function takeOut(g, v, killer, at, now, why) {
 }
 
 function claim(g, k, body, now) {
-  const id = String(body.id || '').slice(0, 64);
-  if (!id) throw new GameError('Bad request.');
+  const id = String(body.id || '');
+  if (!/^[a-zA-Z0-9-]{1,64}$/.test(id)) throw new GameError('Bad request.');
   if (body.round !== g.round) return { fail: 'That was from an earlier game.' };
   if (g.claims[id]) return g.claims[id];
   if (g.phase === 'lobby') throw new GameError("The game hasn't started.");
@@ -238,8 +247,11 @@ function winners(g) {
 // Puts a player back in the ring directly in front of whoever they were after.
 function undoKill(g, v, now) {
   const entry = g.log.filter((e) => e.type === 'kill' && e.victim === v.id && !e.undone).pop();
+  if (v.gone) throw new GameError('They have left the game.');
   if (!entry || v.alive) throw new GameError("There's nothing to undo.");
-  const h = hunterOf(g, v.target) || pick(living(g));
+  const others = living(g);
+  const h = hunterOf(g, v.target) || (others.length ? pick(others) : null);
+  if (!h) throw new GameError('Nobody is left to play on with.');
   const [target, task] = [h.target, h.task];
   const back = entry.task && !living(g).some((p) => p.task === entry.task) ? entry.task : newTask(g, h);
   Object.assign(v, { alive: true, deadAt: null, killedBy: null, deathTask: null, out: null, dispute: false, code: newDeathCode(g) });
@@ -248,7 +260,11 @@ function undoKill(g, v, now) {
   assign(v, target, task, now, 'undo');
   entry.undone = true;
   g.stallFrom = now;
-  if (g.phase === 'finished' && g.endReason === 'survivor') Object.assign(g, { phase: 'playing', endedAt: null, endReason: null, winners: null });
+  if (g.phase === 'finished' && g.endReason === 'survivor') {
+    Object.assign(g, { phase: 'playing', endedAt: null, endReason: null, winners: null });
+    // Anyone who left from the results screen can't be part of the restarted game.
+    for (const p of living(g)) if (p.gone && g.phase === 'playing') takeOut(g, p, null, now, now, 'left');
+  }
   else if (g.phase === 'finished') g.winners = winners(g);
 }
 
@@ -259,10 +275,11 @@ function leave(g, p, now) {
     takeOut(g, p, null, now, now, 'left');
   }
   if (g.hostId === p.id) {
-    const next = g.players.find((q) => q !== p && !q.bot && q.out !== 'left');
+    const next = g.players.find((q) => q !== p && !q.bot && !q.gone);
     g.hostId = next ? next.id : (g.phase === 'lobby' ? null : g.hostId);
   }
   p.gone = true;
+  p.dispute = false;
 }
 
 // ---------- actions from phones ----------

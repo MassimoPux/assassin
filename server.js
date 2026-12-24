@@ -104,7 +104,7 @@ async function api(req, res, route, query) {
   }
   if (route === '/api/join') {
     const code = cleanCode(body.game);
-    const p = await change(code, (g, now) => G.addPlayer(g, body.name, now));
+    const p = await change(code, (g, now) => G.addPlayer(g, body.name, now, false, body.key));
     return send(res, 200, { game: code, secret: p.secret });
   }
   if (route === '/api/rejoin') {
@@ -140,12 +140,14 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname.startsWith('/api/')) return await api(req, res, url.pathname, url.searchParams);
     if (url.pathname === '/healthz') return send(res, 200, { ok: true, app: 'assassin', database: store.durable });
-    serveStatic(res, decodeURIComponent(url.pathname));
+    let pathname = '/';
+    try { pathname = decodeURIComponent(url.pathname); } catch {} // a mangled link still opens the app
+    serveStatic(res, pathname);
   } catch (err) {
     if (res.headersSent) return res.end();
     if (err instanceof G.GameError) return send(res, 400, { error: err.message });
     console.error(err);
-    send(res, 503, { error: 'The server had a problem. Try again in a moment.' });
+    send(res, 503, { error: store.durable ? "The game's database isn't answering. The host should check it on Render." : 'The server had a problem. Try again in a moment.' });
   }
 });
 

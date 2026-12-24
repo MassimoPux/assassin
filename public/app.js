@@ -7,7 +7,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const load = (k) => { try { return JSON.parse(localStorage.getItem('assassin-' + k)); } catch { return null; } };
 const save = (k, v) => { try { v == null ? localStorage.removeItem('assassin-' + k) : localStorage.setItem('assassin-' + k, JSON.stringify(v)); } catch {} };
 
-const S = { sess: load('sess'), st: null, es: null, online: false, offset: load('offset') || 0, lost: false, holding: false, dirty: false, tab: 'join', sending: false, retry: null, since: Date.now(), as: load('as'), tools: false, wake: null, waiting: 0, heard: 0 };
+const S = { sess: load('sess'), st: null, es: null, online: false, offset: load('offset') || 0, lost: false, holding: false, dirty: false, tab: 'join', sending: false, retry: null, since: Date.now(), as: load('as'), tools: false, wake: null, waiting: 0, heard: 0, pressing: false, expired: new Set(), invite: null, dbFails: 0 };
+const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, '0')).join('');
 if (S.sess) { S.st = load('view'); if (S.st && S.st.game !== S.sess.game) S.st = null; }
 
 const now = () => Date.now() + S.offset;
@@ -59,9 +60,12 @@ function connect() {
   es.onmessage = (e) => { if (S.es === es) receive(JSON.parse(e.data)); };
   // Never forget the seat automatically: only the player can do that.
   es.addEventListener('gone', () => { if (S.es !== es) return; es.close(); setOnline(true); S.lost = true; flush(); render(); });
-  es.onerror = () => { if (S.es !== es) return; es.close(); setOnline(false); S.retry = setTimeout(connect, 4000); };
+  es.onerror = () => { if (S.es !== es) return; es.close(); setOnline(false); S.retry = setTimeout(connect, 4000);
+    // If the server itself is up but the game won't load, the database is the problem.
+    fetch('/healthz', { cache: 'no-store' }).then((r) => { S.dbFails = r.ok && r.headers.get('X-Assassin') ? S.dbFails + 1 : 0; }).catch(() => { S.dbFails = 0; });
+  };
 }
-function setOnline(on) { if (S.online !== on) { S.online = on; S.since = Date.now(); } if (on) S.heard = Date.now(); banner(); checkWake(); }
+function setOnline(on) { if (S.online !== on) { S.online = on; S.since = Date.now(); } if (on) { S.heard = Date.now(); S.dbFails = 0; } banner(); checkWake(); }
 
 function receive(v) {
   S.offset = v.now - Date.now(); save('offset', S.offset);
@@ -87,7 +91,7 @@ function banner() {
   const waking = !S.online && navigator.onLine !== false;
   const kills = `${plural(q, 'kill')} saved.`;
   el.innerHTML = (waking ? '<i class="spin"></i>' : '') + (q ? `${kills} ${S.online ? 'Sending…' : waking ? 'Sending once the server wakes.' : 'Will send when you have signal.'}`
-    : waking ? 'Waking the server. Keep playing.' : `No signal. Showing the game as of ${new Date(load('savedAt') || Date.now()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`);
+    : S.dbFails > 2 ? 'The database isn\'t answering. Keep playing.' : waking ? 'Waking the server. Keep playing.' : `No signal. Showing the game as of ${new Date(load('savedAt') || Date.now()).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`);
 }
 
 // Kills wait here until the server has definitely heard about them.
@@ -101,6 +105,10 @@ async function flush() {
       let j;
       try { j = await post('/api/action', { type: 'claim', ...c }); }
       catch (e) { if (e instanceof Offline) break; j = { fail: e.message }; }
+      if (j.retry) { // too many wrong codes just now: keep this one and try again shortly
+        if (S.cooling !== c.id) { S.cooling = c.id; toast(`${j.fail} This one is saved and will be tried again.`, true); }
+        break;
+      }
       save('claims', (load('claims') || []).filter((x) => x.id !== c.id));
       toast(j.fail ? `${c.name}: ${j.fail}` : 'Confirmed. Check your new assignment.', !!j.fail);
     }
@@ -113,7 +121,7 @@ setInterval(() => { if ((load('claims') || []).length) flush(); banner(); }, 500
 // Free servers go to sleep and take about a minute to wake. Anyone holding a
 // target keeps playing from the copy on their phone; everyone else gets this.
 const WAKE_AFTER = 2500; // shorter gaps than this aren't worth a screen
-const needWake = () => S.waiting > 0 || (!!S.sess && !S.lost && !S.online && Date.now() - S.since >= WAKE_AFTER && (!S.st || S.st.phase === 'lobby'));
+const needWake = () => S.waiting > 0 || (!!S.sess && !S.invite && !S.lost && !S.online && Date.now() - S.since >= WAKE_AFTER && (!S.st || S.st.phase === 'lobby'));
 
 function checkWake() {
   const need = needWake();
@@ -137,6 +145,7 @@ function wakeText() {
   const w = S.wake, long = Date.now() - w.from > 120000, off = navigator.onLine === false;
   const [t, m] = w.done ? [S.sess ? "You're back in" : 'Ready', '']
     : off ? ['No signal', 'Check your connection. This screen will clear by itself.']
+      : S.dbFails > 2 ? ["The database isn't answering", 'The host should check it on Render. Free databases stop after 30 days.']
       : [long ? 'Still waking the server' : 'Waking the server', `${long ? 'This is taking longer than usual. Check your signal.' : 'This takes about a minute.'}${S.st && S.st.durable ? ' Your game is safe.' : ''}`];
   const h = $('.wake h2'), p = $('.wake p');
   if (h.textContent !== t) h.textContent = t;
@@ -275,19 +284,28 @@ function finished(v) {
   return `<div class="bar"><span class="muted">${{ survivor: 'Last one standing', time: 'Time ran out', host: 'The host ended the game' }[e.reason]}</span><button data-act="menu">Menu${v.disputes && v.disputes.length ? ` (${v.disputes.length})` : ''}</button></div>
   ${e.winners.length === 1 ? `<canvas class="winner" data-dots="${esc(e.winners[0])}" data-rows="30" data-win="${v.game}.${v.round}" aria-hidden="true"></canvas><h2 style="margin-top:0" class="center">${esc(e.winners[0])} wins</h2>` : `<h1>${esc(e.winners.join(' and '))} win</h1>`}
   <h2>How it happened</h2><ol class="chain">${e.log.map((x) => `<li><time>${time(x.at)}</time><br>${x.type === 'kill' ? `<b>${esc(x.killer)}</b> got <b>${esc(x.victim)}</b>${x.task ? `<br><span class="muted small">Get them to ${esc(x.task)}</span>` : ''}` : x.type === 'left' ? `${esc(x.victim)} left` : 'Everyone was reshuffled'}</li>`).join('') || '<li class="muted">Nobody died.</li>'}</ol>
+  ${v.me.death && v.me.death.out === 'kill' ? (v.me.death.dispute ? '<div class="note">Waiting for the host to decide about your elimination.</div>' : '<button class="link" data-act="dispute">My elimination was a mistake</button>') : ''}
   <h2>Kills</h2>${e.scores.map((s) => `<div class="row"><span>${esc(s.name)}${s.alive ? ' <span class="tag">survived</span>' : ''}</span><b>${s.kills}</b></div>`).join('')}
   <h2>The first ring</h2><p class="muted">${e.ring.map(esc).join(' → ')} → ${esc(e.ring[0])}</p>
   ${v.me.host ? '<p></p><button class="go" data-act="do" data-type="again">Play again with everyone</button>' : ''}`;
 }
 
+// Scanned a new game's code while this phone still has a seat somewhere else.
+function inviteScreen() {
+  const v = S.st, live = v && v.phase === 'playing' && v.me.alive;
+  return `<h1>Join ${S.invite}?</h1><p>This phone is still in game ${esc(S.sess.game)}${v ? ` as ${esc(v.me.name)}` : ''}.</p>
+  ${live ? `<div class="note warn">You're still alive in that game. To get back to it later you'll need this code:<br><span class="mono">${esc(v.me.rejoin)}</span></div>` : ''}
+  <div class="stack"><button class="go" data-act="switchGame">Join game ${S.invite}</button><button data-act="stay">Stay in game ${esc(S.sess.game)}</button></div>`;
+}
 const lostScreen = () => `<h1>Seat not found</h1><p>The host removed you, moved your seat to another phone, or the game was cleared.</p>
   <div class="stack"><button class="go" data-act="retry">Try again</button><button data-act="forget">Go to the start screen</button></div>`;
 
 function render() {
   // Don't redraw under someone's finger or an open menu.
   const a = document.activeElement;
-  if (S.holding || (a && a.tagName === 'SELECT' && $('#app').contains(a) && S.st && S.st.phase === 'lobby')) { S.dirty = true; return; }
+  if (S.holding || S.pressing || (a && a.tagName === 'SELECT' && $('#app').contains(a) && S.st && S.st.phase === 'lobby')) { S.dirty = true; return; }
   S.dirty = false;
+  if (S.invite) { $('#app').innerHTML = inviteScreen(); $('#debug').hidden = true; return banner(); }
   if (S.wake) { if (!$('.wake')) $('#app').innerHTML = wakeScreen(); $('#debug').hidden = true; banner(); return; }
   const v = S.st;
   $('#app').innerHTML = !S.sess ? home() : S.lost ? lostScreen() : !v ? '<h1 class="logo">Assassin</h1><p class="muted">Finding your seat…</p><button class="link" data-act="forget">Go to the start screen</button>'
@@ -299,7 +317,7 @@ const settle = () => { if (S.dirty) render(); };
 
 setInterval(() => {
   let again = false;
-  for (const el of document.querySelectorAll('[data-cd]')) { const left = +el.dataset.cd - now(); el.textContent = clock(left); if (left <= 0) again = true; }
+  for (const el of document.querySelectorAll('[data-cd]')) { const left = +el.dataset.cd - now(); el.textContent = clock(left); if (left <= 0 && !S.expired.has(el.dataset.cd)) { S.expired.add(el.dataset.cd); again = true; } } // redraw once, not every second
   const v = S.st;
   if (v && v.stallAt && v.phase === 'playing') { const w = v.stallAt - now() <= v.warnMs; if (w !== S.warned) { S.warned = w; again = true; } }
   if (again && !$('#sheet').open) render();
@@ -395,6 +413,11 @@ function show(el) {
   const c = $('canvas', el); if (c) runDots(c, 1);
 }
 function hide() { if (!S.holding) return; S.holding = false; document.querySelectorAll('.card.show').forEach((c) => { c.classList.remove('show'); const d = $('canvas', c); if (d) { d.t = 0; cancelAnimationFrame(d.raf); d.paint(); } }); settle(); }
+// Never redraw between a finger going down and the tap landing.
+let release;
+document.addEventListener('pointerdown', () => { clearTimeout(release); S.pressing = true; }, true);
+for (const t of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(t, () => { clearTimeout(release); release = setTimeout(() => { S.pressing = false; settle(); }, 60); }, true);
+document.addEventListener('click', () => { S.pressing = false; }, true); // the tap landed, so redraw freely
 document.addEventListener('pointerdown', (e) => { const c = e.target.closest('[data-hold]'); if (c) show(c); });
 for (const t of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(t, hide);
 document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-hold]')) e.preventDefault(); });
@@ -402,6 +425,7 @@ document.addEventListener('keydown', (e) => { const c = e.target.closest && e.ta
 document.addEventListener('keyup', hide);
 document.addEventListener('visibilitychange', () => { if (document.hidden) hide(); else connect(); });
 window.addEventListener('online', connect);
+window.addEventListener('pageshow', (e) => { if (e.persisted) connect(); });
 window.addEventListener('offline', () => setOnline(false));
 document.addEventListener('focusout', () => setTimeout(settle, 50));
 
@@ -468,7 +492,9 @@ function tools() {
 }
 
 const ACTS = {
-  reload: () => location.reload(), sit: (b) => sit(b.dataset.id), tools,
+  reload: () => location.reload(),
+  stay: () => { S.invite = null; history.replaceState(null, '', '/'); render(); },
+  switchGame: async () => { S.invite = null; if (S.st && S.st.phase === 'lobby' && S.online) await post('/api/action', { ...S.sess, type: 'leave' }).catch(() => {}); forget(); }, sit: (b) => sit(b.dataset.id), tools,
   skip: (b) => act('skip', { minutes: +b.dataset.n }),
   fill: () => { const t = S.st.dbg.ring.find((x) => x.id === S.st.me.target.id); if (t) $('#dc').value = t.code; },
   tab: (b) => { S.tab = b.dataset.v; render(); }, menu, close: closeSheet, forget,
@@ -508,7 +534,7 @@ document.addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target, d = Object.fromEntries(new FormData(f)), kind = f.dataset.form;
   if (kind === 'claim') {
-    const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, '0')).join('');
+    const id = randomId();
     save('claims', [...(load('claims') || []), { ...S.sess, ...(S.as ? { as: S.as } : {}), id, round: S.st.round, target: d.target, code: d.code, at: Math.round(now()), name: S.st.me.target.name }]);
     closeSheet(); await flush();
     if ((load('claims') || []).some((c) => c.id === id)) toast("Kill saved. It'll send when you're back online.");
@@ -517,6 +543,11 @@ document.addEventListener('submit', async (e) => {
   const btn = $('button.go', f), label = btn.textContent;
   btn.disabled = true; btn.textContent = 'One moment…';
   if (e.submitter && e.submitter.name === 'test') d.test = true;
+  if (kind === 'join') { // same key if they have to press Join again, so they can't be locked out of their own name
+    const same = S.joining && S.joining.game === d.game && S.joining.name === d.name;
+    if (!same) S.joining = { game: d.game, name: d.name, key: randomId() };
+    d.key = S.joining.key;
+  }
   try { await awake(); enter(await post(`/api/${kind}`, d)); } catch (err) {
     toast(err.message, true);
     if (btn.isConnected) { btn.disabled = false; btn.textContent = label; } else for (const [k, val] of Object.entries(d)) { const i = $(`#app [name="${k}"]`); if (i && i.tagName === 'INPUT') i.value = val; }
@@ -528,6 +559,8 @@ document.addEventListener('submit', async (e) => {
 (async () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  const inv = (/^\/join\/(\d{4})/.exec(location.pathname) || [])[1];
+  if (S.sess && inv) { if (inv === S.sess.game) history.replaceState(null, '', '/'); else S.invite = inv; }
   render(); connect();
   const r = new URLSearchParams(location.search).get('r');
   if (r) {

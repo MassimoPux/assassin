@@ -179,6 +179,28 @@ test('debug: skipping time opens swaps, then reshuffles, then ends the game', ()
   const t = h.target; skip(5); skip(5); assert.equal(h.target, t); skip(5); assert.notEqual(h.target, t); ring(g);
   assert.equal(g.phase, 'playing'); skip(30); assert.equal(g.phase, 'finished');
 });
+test('someone who left stays gone, and the host is always someone still here', () => {
+  const g = game(6); const h = g.players[0], a = g.players[1], v = tgt(g, a) === h ? tgt(g, h) : tgt(g, a), k = g.players.find((p) => p.target === v.id);
+  claim(g, k, v, T0 + 1); G.handle(g, v.secret, { type: 'dispute' }, T0 + 2); G.handle(g, v.secret, { type: 'leave' }, T0 + 3);
+  const host = () => get(g, g.hostId);
+  assert.equal(G.viewFor(g, host().secret, T0 + 3).disputes.length, 0);
+  assert.throws(() => G.handle(g, host().secret, { type: 'resolve', player: v.id, undo: true }, T0 + 4)); assert(!v.alive);
+  for (let i = 0; i < 5; i++) { const x = host(); assert(!x.gone); G.handle(g, x.secret, { type: 'leave' }, T0 + 5); }
+});
+test('undoing the last kill after the winner has gone home does not trap anyone', () => {
+  const g = game(3); const a = g.players[0]; let v; while (g.phase === 'playing') { v = tgt(g, a); claim(g, a, v, T0 + 1); }
+  G.handle(g, a.secret, { type: 'leave' }, T0 + 2); G.handle(g, v.secret, { type: 'dispute' }, T0 + 3);
+  G.handle(g, get(g, g.hostId).secret, { type: 'resolve', player: v.id, undo: true }, T0 + 4);
+  assert.equal(g.phase, 'finished'); assert.deepEqual(g.winners, [v.id]);
+});
+test('names: awkward characters are cleaned, and a repeated join gets the same seat', () => {
+  const g = G.createGame('1', T0); const nm = (s) => G.addPlayer(g, s, T0).name;
+  const cut = nm('Bartholomew Jay\u{1F451}\u{1F451}'); assert(cut.isWellFormed ? cut.isWellFormed() : true); assert.equal([...cut].length, 16);
+  assert.equal(nm('Al\u0000ex'), 'Alex'); assert.equal(nm('\u202eBo'), 'Bo');
+  for (const bad of ['\u200b\u200b', '   ', '', ['a'], { a: 1 }, null]) assert.throws(() => nm(bad), /Enter your name/);
+  const key = 'k'.repeat(24), a = G.addPlayer(g, 'Sam', T0, false, key); assert.equal(G.addPlayer(g, 'Sam', T0, false, key), a);
+  assert.throws(() => G.addPlayer(g, 'Sam', T0, false, 'x'.repeat(24)), /already has/);
+});
 test('random games always keep one valid ring', () => {
   for (let r = 0; r < 400; r++) {
     const g = game(3 + r % 10); let t = T0; const pend = [];
