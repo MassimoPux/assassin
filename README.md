@@ -42,7 +42,14 @@ Set `TEST_DATABASE_URL` to run the end-to-end test against Postgres.
 
 The host can change the timings, time limit and death announcements in the lobby.
 
-**Debug mode** (host, in the lobby) adds bots, shows the whole ring, and offers 1 and 2 minute timers so you can test alone.
+## Testing on your own
+
+Choose **Host a new game**, then **Test on my own with bots**. This opens a lobby with 5 bots and debug mode on. (You can also turn debug mode on in any lobby you host.)
+
+- **Play as anyone:** tap a name at the bottom to use that bot's phone. You see exactly what they would, and can hold their cards, enter kills, swap tasks, dispute a kill or leave.
+- **Tools:** skip time by 1, 5 or 30 minutes, force a reshuffle, see the whole ring with every death code, or make any kill instantly.
+
+Only the host can do this, and only for bots. If real players join a debug game, their lobby warns them that the host can see every target.
 
 ## Files
 

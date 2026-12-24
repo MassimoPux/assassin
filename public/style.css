@@ -56,3 +56,11 @@ dialog::backdrop { background:rgba(0,0,0,.8); } dialog h2:first-child { margin-t
 summary { min-height:46px; display:flex; align-items:center; cursor:pointer; text-decoration:underline; text-underline-offset:4px; } ul { padding-left:20px; } li { margin:8px 0; }
 @media (max-height:720px) { .card canvas { aspect-ratio:54/38; } h1.logo { margin-top:7vh; } }
 @media (prefers-reduced-motion:reduce) { .led.new { animation:none; } }
+
+/* debug bar: whose phone you're holding */
+#debug { position:fixed; left:0; right:0; bottom:0; z-index:4; background:#1b1b1b; border-top:1px solid #444; display:flex; gap:8px; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); }
+#debug button { width:auto; min-height:46px; padding:0 15px; background:#303030; white-space:nowrap; flex:none; font-size:15px; } #debug button[aria-pressed=true] { background:var(--text); color:#000; font-weight:700; } #debug button[aria-pressed=true] .tag { color:#444; }
+#debug .seats { display:flex; gap:6px; overflow-x:auto; flex:1; scrollbar-width:none; } #debug .dead { opacity:.75; }
+#debug .toolbtn { background:none !important; box-shadow:inset 0 0 0 1.5px #777; }
+.debugging main { padding-bottom:calc(110px + env(safe-area-inset-bottom)); } .debugging #toasts { bottom:calc(80px + env(safe-area-inset-bottom)); }
+.trio { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; } .trio button { padding:10px 4px; }

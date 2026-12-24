@@ -7,7 +7,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const load = (k) => { try { return JSON.parse(localStorage.getItem('assassin-' + k)); } catch { return null; } };
 const save = (k, v) => { try { v == null ? localStorage.removeItem('assassin-' + k) : localStorage.setItem('assassin-' + k, JSON.stringify(v)); } catch {} };
 
-const S = { sess: load('sess'), st: null, es: null, online: false, offset: load('offset') || 0, lost: false, holding: false, dirty: false, tab: 'join', sending: false, retry: null, since: Date.now() };
+const S = { sess: load('sess'), st: null, es: null, online: false, offset: load('offset') || 0, lost: false, holding: false, dirty: false, tab: 'join', sending: false, retry: null, since: Date.now(), as: load('as'), tools: false };
 if (S.sess) { S.st = load('view'); if (S.st && S.st.game !== S.sess.game) S.st = null; }
 
 const now = () => Date.now() + S.offset;
@@ -41,7 +41,7 @@ async function post(path, body) {
 }
 async function act(type, extra = {}) {
   try {
-    const j = await post('/api/action', { ...S.sess, type, ...extra });
+    const j = await post('/api/action', { ...S.sess, ...(S.as ? { as: S.as } : {}), type, ...extra });
     if (j.message) toast(j.message);
     return j;
   } catch (e) { toast(e.message, true); return null; }
@@ -52,7 +52,7 @@ function connect() {
   if (S.es) S.es.close();
   S.es = null;
   if (!S.sess || S.lost) return;
-  const es = S.es = new EventSource(`/api/stream?${new URLSearchParams(S.sess)}`);
+  const es = S.es = new EventSource(`/api/stream?${new URLSearchParams({ ...S.sess, ...(S.as ? { as: S.as } : {}) })}`);
   es.onmessage = (e) => { if (S.es === es) receive(JSON.parse(e.data)); };
   // Never forget the seat automatically: only the player can do that.
   es.addEventListener('gone', () => { if (S.es !== es) return; es.close(); setOnline(true); S.lost = true; flush(); render(); });
@@ -64,12 +64,15 @@ function receive(v) {
   S.offset = v.now - Date.now(); save('offset', S.offset);
   const old = S.st;
   S.st = v; S.lost = false; save('view', v); save('savedAt', Date.now());
+  const as = v.dbg ? v.dbg.as : null;
+  if (as !== S.as) { S.as = as; save('as', as); }
   setOnline(true);
   if (v.version !== $('meta[name=app-version]').content && !$('#sheet').open && !S.holding) {
     let tried; try { tried = sessionStorage.getItem('v'); sessionStorage.setItem('v', v.version); } catch { tried = v.version; }
     if (tried !== v.version) return location.reload();
   }
   if (old && old.phase !== v.phase && $('#sheet').open) $('#sheet').close();
+  if (S.tools && $('#sheet').open) tools();
   flush(); render();
 }
 
@@ -117,7 +120,7 @@ function home() {
     <p></p><button class="go">Join game</button></form>
     <div class="stack"><button class="link" data-act="tab" data-v="create">Host a new game</button><button class="link" data-act="tab" data-v="rejoin">I was already in a game</button></div>`
   : tab === 'create' ? `<form data-form="create"><label for="nm">Your name</label><input id="nm" name="name" maxlength="16" autocomplete="given-name" required>
-    <p></p><button class="go">Create game</button></form><button class="link" data-act="tab" data-v="join">Back</button>`
+    <p></p><div class="stack"><button class="go">Create game</button><button name="test" value="1">Test on my own with bots</button></div></form><button class="link" data-act="tab" data-v="join">Back</button>`
   : `<form data-form="rejoin"><label for="rc">Rejoin code</label><input id="rc" name="code" placeholder="1234-ABCDEFGH" autocapitalize="characters" autocomplete="off" required>
     <p class="muted small">It's in your menu on the phone you joined with. If you've lost that phone, the host can give you a new code.</p>
     <button class="go">Get back in</button></form><button class="link" data-act="tab" data-v="join">Back</button>`}`;
@@ -131,13 +134,14 @@ function lobby(v) {
   ${h && !v.durable ? '<div class="note warn">No database is connected, so this game could be lost if the server restarts. See the README to add one.</div>' : ''}
   <h2>${plural(v.players.length, 'player')}</h2>
   <div>${v.players.map((p) => `<div class="row"><span>${esc(p.name)}${p.id === v.me.id ? ' <span class="tag">you</span>' : ''}${p.host ? ' <span class="tag">host</span>' : ''}</span>${h && p.id !== v.me.id ? `<button data-act="player" data-id="${p.id}">Manage</button>` : ''}</div>`).join('')}</div>
+  ${v.debug && !v.dbg ? '<div class="note warn">The host has debug mode on, so they can see every target.</div>' : ''}
   <h2>Rules</h2>
   <div>${Object.entries(OPT).map(([k, [label, fmt, vals]]) => {
     const list = v.debug && k === 'swapMin' ? [0, 1, ...vals.slice(1)] : v.debug && k === 'stallMin' ? [0, 2, ...vals.slice(1)] : vals;
     return `<div class="row"><span id="l-${k}">${label}</span>${h ? `<select data-set="${k}" aria-labelledby="l-${k}">${list.map((x) => `<option value="${x}"${x === v.settings[k] ? ' selected' : ''}>${fmt(x)}</option>`).join('')}</select>` : `<span class="muted">${fmt(v.settings[k])}</span>`}</div>`;
   }).join('')}</div>
-  ${h ? `${v.debug ? '<p></p><button data-act="do" data-type="addBot">Add a bot</button>' : ''}<p></p><button class="go" data-act="do" data-type="start" ${v.players.length < 3 ? 'disabled' : ''}>${v.players.length < 3 ? 'Need at least 3 players' : 'Deal targets'}</button>
-    <button class="link" data-act="debug">${v.debug ? 'Turn off debug mode' : 'Debug mode (test on your own)'}</button>` : '<p class="center muted">Waiting for the host to start. You can close this and come back.</p>'}
+  ${h ? `${v.debug ? '<div class="note"><b>Debug mode</b><br>Once the game starts, tap a name at the bottom of the screen to use their phone.<p></p><button data-act="do" data-type="addBot">Add a bot</button></div>' : ''}<p></p><button class="go" data-act="do" data-type="start" ${v.players.length < 3 ? 'disabled' : ''}>${v.players.length < 3 ? 'Need at least 3 players' : 'Deal targets'}</button>
+    <button class="link" data-act="debug">${v.debug ? 'Turn off debug mode' : 'Debug mode: test on your own with bots'}</button>` : '<p class="center muted">Waiting for the host to start. You can close this and come back.</p>'}
   <button class="link" data-act="menu">Menu</button>`;
 }
 
@@ -150,8 +154,8 @@ const WHY = { kill: 'New assignment', reshuffle: 'Targets were reshuffled', left
 
 function playing(v) {
   const m = v.me, sw = swapState(m), seen = load('seen') || {};
-  const isNew = seen.k !== `${v.game}.${v.round}.${m.seq}`;
-  const pending = (load('claims') || []).some((c) => c.target === m.target.id && c.game === v.game);
+  const isNew = seen.k !== `${v.game}.${v.round}.${m.id}.${m.seq}`;
+  const pending = (load('claims') || []).some((c) => c.target === m.target.id && c.game === v.game && (c.as || null) === S.as);
   const warn = v.stallAt && v.stallAt - now() <= v.warnMs;
   return `<div class="bar"><span><span class="led${isNew ? ' new' : ''}"></span>${v.alive} still alive</span><button data-act="menu">Menu${v.disputes && v.disputes.length ? ` (${v.disputes.length})` : ''}</button></div>
   ${warn ? `<div class="note warn">Everyone's target reshuffles in <b>${cd(v.stallAt)}</b> unless someone dies.</div>` : ''}
@@ -162,8 +166,7 @@ function playing(v) {
   <h2>If someone gets you</h2><p class="muted small">Quietly show them this code. Don't tell anyone else you're out.</p>
   <button class="card mini" data-hold="code" aria-label="Hold to see your death code"><span class="back">Hold for your death code</span><span class="face dot-type">${m.code}</span></button>
   ${v.endsAt ? `<p class="center muted small">Game ends in ${cd(v.endsAt)}</p>` : ''}
-  ${v.settings.deaths === 'names' && v.alive < v.total ? `<h2>Out</h2><p class="muted">${v.players.filter((p) => !p.alive).map((p) => esc(p.name)).join(', ')}</p>` : ''}
-  ${v.ring ? `<h2>Debug</h2>${v.ring.map((r) => `<div class="row"><span><b>${esc(r.name)}</b> hunts ${esc(r.target)}<br><span class="tag">${esc(r.task)}. Code ${r.code}</span></span><button data-act="do" data-type="botKill" data-id="${r.id}">Kill</button></div>`).join('')}<p></p><button data-act="do" data-type="debugReshuffle">Reshuffle now</button>` : ''}`;
+  ${v.settings.deaths === 'names' && v.alive < v.total ? `<h2>Out</h2><p class="muted">${v.players.filter((p) => !p.alive).map((p) => esc(p.name)).join(', ')}</p>` : ''}`;
 }
 
 function dead(v) {
@@ -172,8 +175,7 @@ function dead(v) {
   <h1>You're out</h1>
   <p>${d.by ? `${esc(d.by)} got you${d.task ? '. Their task:' : '.'}` : 'You left the ring.'}</p>${d.task ? `<div class="note">Get them to ${esc(d.task)}</div>` : ''}
   <p class="muted">Keep it quiet. The rest of the party shouldn't know. You got ${plural(v.me.kills, 'kill')}, and the whole story is revealed here at the end.</p>
-  ${d.out === 'kill' ? (d.dispute ? '<div class="note">Waiting for the host to decide.</div>' : '<button class="link" data-act="dispute">That was a mistake</button>') : ''}
-  ${v.ring ? `<h2>Debug</h2>${v.ring.map((r) => `<div class="row"><span><b>${esc(r.name)}</b> hunts ${esc(r.target)}</span><button data-act="do" data-type="botKill" data-id="${r.id}">Kill</button></div>`).join('')}` : ''}`;
+  ${d.out === 'kill' ? (d.dispute ? '<div class="note">Waiting for the host to decide.</div>' : '<button class="link" data-act="dispute">That was a mistake</button>') : ''}`;
 }
 
 function finished(v) {
@@ -198,7 +200,7 @@ function render() {
   $('#app').innerHTML = !S.sess ? home() : S.lost ? lostScreen() : !v ? '<h1 class="logo">Assassin</h1><p class="muted">Finding your seat…</p><button class="link" data-act="forget">Go to the start screen</button>'
     : v.phase === 'lobby' ? lobby(v) : v.phase === 'finished' ? finished(v) : v.me.alive ? playing(v) : dead(v);
   document.querySelectorAll('canvas[data-dots]').forEach(setDots);
-  banner();
+  debugBar(); banner();
 }
 const settle = () => { if (S.dirty) render(); };
 
@@ -296,7 +298,7 @@ window.addEventListener('resize', () => document.querySelectorAll('canvas[data-d
 
 function show(el) {
   S.holding = true; el.classList.add('show');
-  if (el.dataset.hold === 'target') { save('seen', { k: `${S.st.game}.${S.st.round}.${S.st.me.seq}` }); for (const d of document.querySelectorAll('.card .new')) d.remove(); const l = $('.led.new'); if (l) l.classList.remove('new'); }
+  if (el.dataset.hold === 'target') { save('seen', { k: `${S.st.game}.${S.st.round}.${S.st.me.id}.${S.st.me.seq}` }); for (const d of document.querySelectorAll('.card .new')) d.remove(); const l = $('.led.new'); if (l) l.classList.remove('new'); }
   const c = $('canvas', el); if (c) runDots(c, 1);
 }
 function hide() { if (!S.holding) return; S.holding = false; document.querySelectorAll('.card.show').forEach((c) => { c.classList.remove('show'); const d = $('canvas', c); if (d) { d.t = 0; cancelAnimationFrame(d.raf); d.paint(); } }); settle(); }
@@ -311,7 +313,7 @@ document.addEventListener('focusout', () => setTimeout(settle, 50));
 
 // ---------- sheets ----------
 
-function sheet(html) { const d = $('#sheet'); d.innerHTML = html; if (!d.open) d.showModal(); }
+function sheet(html, isTools) { S.tools = !!isTools; const d = $('#sheet'); d.innerHTML = html; if (!d.open) d.showModal(); }
 const closeSheet = () => $('#sheet').close();
 $('#sheet').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeSheet(); });
 const CANCEL = '<button class="link" data-act="close">Cancel</button>';
@@ -341,15 +343,40 @@ function killSheet() {
   const m = S.st.me;
   sheet(`<form data-form="claim"><h2>Enter their death code</h2><p class="muted small">Ask your target to show you the 4 digits on their phone.</p>
   <label for="dc" class="small">Death code</label><input id="dc" name="code" class="code" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required>
-  <input type="hidden" name="target" value="${m.target.id}"><p></p><div class="stack"><button class="go">Confirm kill</button>${CANCEL}</div></form>`);
+  ${S.st.dbg ? `<button type="button" class="link" data-act="fill">Debug: fill in ${esc(m.target.name)}'s code</button>` : ''}<input type="hidden" name="target" value="${m.target.id}"><p></p><div class="stack"><button class="go">Confirm kill</button>${CANCEL}</div></form>`);
   $('#dc').focus();
 }
 
 async function copy(text, done) { try { await navigator.clipboard.writeText(text); toast(done); } catch { sheet(`<h2>Copy this</h2><p class="mono" style="font-size:16px;white-space:normal;overflow-wrap:anywhere">${esc(text)}</p><button data-act="close">Close</button>`); } }
-function enter(sess) { S.sess = sess; S.st = null; S.lost = false; save('sess', sess); save('view', null); history.replaceState(null, '', '/'); render(); connect(); }
-function forget() { if (S.es) S.es.close(); S.es = null; clearTimeout(S.retry); S.sess = null; S.st = null; S.lost = false; save('sess', null); save('view', null); S.tab = 'join'; render(); }
+function enter(sess) { S.as = null; save('as', null); S.sess = sess; S.st = null; S.lost = false; save('sess', sess); save('view', null); history.replaceState(null, '', '/'); render(); connect(); }
+function forget() { S.as = null; save('as', null); if (S.es) S.es.close(); S.es = null; clearTimeout(S.retry); S.sess = null; S.st = null; S.lost = false; save('sess', null); save('view', null); S.tab = 'join'; render(); }
+
+// ---------- debug: play every seat yourself ----------
+
+function sit(id) { if ((id || null) === S.as) return; S.as = id || null; save('as', S.as); if ($('#sheet').open) closeSheet(); connect(); window.scrollTo(0, 0); }
+function debugBar() {
+  const el = $('#debug'), d = S.sess && !S.lost && S.st && S.st.dbg;
+  el.hidden = !d; document.body.classList.toggle('debugging', !!d);
+  if (!d) return;
+  const x = $('.seats', el) ? $('.seats', el).scrollLeft : 0;
+  el.innerHTML = `<div class="seats">${d.seats.map((p) => `<button data-act="sit" data-id="${p.you ? '' : p.id}" aria-pressed="${p.you ? !d.as : d.as === p.id}" class="${p.alive ? '' : 'dead'}">${esc(p.name)}${p.you ? ` (you)${d.disputes ? ` ${d.disputes}!` : ''}` : ''}${p.alive ? '' : '<span class="tag"> out</span>'}</button>`).join('')}</div>${d.ring ? '<button class="toolbtn" data-act="tools">Tools</button>' : ''}`;
+  $('.seats', el).scrollLeft = x;
+}
+function tools() {
+  const d = S.st.dbg, box = $('#sheet'), y = S.tools && box.open ? box.scrollTop : 0;
+  if (!d || !d.ring) return;
+  sheet(`<h2>Debug tools</h2><p class="muted small">Skip time to reach swaps, the reshuffle or the time limit.</p>
+  <div class="trio">${[1, 5, 30].map((n) => `<button data-act="skip" data-n="${n}">+${n} min</button>`).join('')}</div>
+  <p></p><button data-act="do" data-type="debugReshuffle" ${d.ring.length < 4 ? 'disabled' : ''}>Reshuffle everyone now</button>
+  <h2>Who has whom</h2>${d.ring.map((r) => `<div class="row"><span><b>${esc(r.name)}</b> has <b>${esc(r.target)}</b><br><span class="tag">Get them to ${esc(r.task)}<br>${esc(r.name)}'s death code: ${r.code}</span></span><button data-act="do" data-type="botKill" data-id="${r.id}" aria-label="${esc(r.name)} kills ${esc(r.target)}">Kill</button></div>`).join('')}
+  <p></p><button class="link" data-act="close">Close</button>`, true);
+  box.scrollTop = y;
+}
 
 const ACTS = {
+  sit: (b) => sit(b.dataset.id), tools,
+  skip: (b) => act('skip', { minutes: +b.dataset.n }),
+  fill: () => { const t = S.st.dbg.ring.find((x) => x.id === S.st.me.target.id); if (t) $('#dc').value = t.code; },
   tab: (b) => { S.tab = b.dataset.v; render(); }, menu, close: closeSheet, forget,
   retry: () => { S.lost = false; render(); connect(); },
   yes: async () => { const f = onYes; closeSheet(); if (f) await f(); },
@@ -362,7 +389,7 @@ const ACTS = {
   dispute: () => confirmSheet('Ask the host to undo it?', "The host will see that you've been eliminated.", 'Ask the host', () => act('dispute')),
   resolve: async (b) => { closeSheet(); await act('resolve', { player: b.dataset.id, undo: !!b.dataset.undo }); },
   end: () => confirmSheet('End the game now?', 'Whoever has the most kills wins, and everything is revealed.', 'End game', () => act('end')),
-  leave: () => confirmSheet('Leave for good?', S.st.phase === 'playing' ? "You can't come back into this round. Whoever is hunting you takes over your target. To just stop looking, close the app instead." : "You'll need to join again to play.", 'Leave game', async () => { if (await act('leave')) forget(); }),
+  leave: () => confirmSheet('Leave for good?', S.st.phase === 'playing' ? "You can't come back into this round. Whoever is hunting you takes over your target. To just stop looking, close the app instead." : "You'll need to join again to play.", 'Leave game', async () => { const bot = S.as; if (await act('leave')) { if (bot) sit(null); else forget(); } }),
   player: (b) => {
     const p = S.st.players.find((x) => x.id === b.dataset.id), lob = S.st.phase === 'lobby';
     sheet(`<h2>${esc(p.name)}</h2><div class="stack">${p.bot ? '' : `<button data-act="reissue" data-id="${p.id}">New rejoin code (lost their phone)</button><button data-act="makeHost" data-id="${p.id}">Make them host</button>`}<button class="danger" data-act="remove" data-id="${p.id}">Remove from game</button>${lob ? '' : '<p class="muted small">Being offline is fine. Only remove someone who has gone home.</p>'}${CANCEL}</div>`);
@@ -388,13 +415,14 @@ document.addEventListener('submit', async (e) => {
   const f = e.target, d = Object.fromEntries(new FormData(f)), kind = f.dataset.form;
   if (kind === 'claim') {
     const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, '0')).join('');
-    save('claims', [...(load('claims') || []), { ...S.sess, id, round: S.st.round, target: d.target, code: d.code, at: Math.round(now()), name: S.st.me.target.name }]);
+    save('claims', [...(load('claims') || []), { ...S.sess, ...(S.as ? { as: S.as } : {}), id, round: S.st.round, target: d.target, code: d.code, at: Math.round(now()), name: S.st.me.target.name }]);
     closeSheet(); await flush();
     if ((load('claims') || []).some((c) => c.id === id)) toast("Kill saved. It'll send when you're back online.");
     return render();
   }
   const btn = $('button.go', f), label = btn.textContent;
   btn.disabled = true; btn.textContent = 'One moment…';
+  if (e.submitter && e.submitter.name === 'test') d.test = true;
   try { enter(await post(`/api/${kind}`, d)); } catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = label; }
 });
 

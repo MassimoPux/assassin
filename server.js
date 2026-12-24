@@ -44,10 +44,10 @@ function readBody(req) {
 }
 const cleanCode = (c) => { const s = String(c || '').trim(); return /^\d{4}$/.test(s) ? s : '0'; };
 const need = (g) => { if (!g) throw new G.GameError('No game with that code.'); return g; };
-const view = (g, secret, now) => { const v = G.viewFor(g, secret, now); return v && { ...v, version: VERSION, durable: store.durable }; };
+const view = (g, secret, now, as) => { const v = G.viewFor(g, secret, now, as); return v && { ...v, version: VERSION, durable: store.durable }; };
 
 function push(conn, g, now) {
-  const v = g && view(g, conn.secret, now);
+  const v = g && view(g, conn.secret, now, conn.as);
   if (v) conn.res.write(`data: ${JSON.stringify(v)}\n\n`);
   else conn.res.write('event: gone\ndata: {}\n\n');
   return !!v;
@@ -70,7 +70,7 @@ function broadcast(code, g, now) {
 
 async function openStream(req, res, query) {
   const code = cleanCode(query.get('game'));
-  const conn = { res, secret: query.get('secret') || '' };
+  const conn = { res, secret: query.get('secret') || '', as: query.get('as') || null };
   const now = Date.now();
   let ticked = false;
   const g = await store.update(code, (s) => { if (s) ticked = G.tick(s, now); return s; });
@@ -97,6 +97,7 @@ async function api(req, res, route, query) {
       const now = Date.now();
       const g = G.createGame(code, now);
       const p = G.addPlayer(g, body.name, now);
+      if (body.test) G.setUpTest(g, now);
       if (await store.create(code, g)) return send(res, 200, { game: code, secret: p.secret });
     }
     throw new G.GameError('No free game codes. Try again later.');

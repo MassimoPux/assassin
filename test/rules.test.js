@@ -152,6 +152,33 @@ test('play again keeps everyone and rejects old claims', () => {
   G.handle(g, a.secret, { type: 'again' }, T0 + 3); G.handle(g, a.secret, { type: 'start' }, T0 + 4); ring(g);
   assert(claim(g, a, tgt(g, a), T0 + 5, T0 + 5, { round: 1 }).fail);
 });
+test('debug: host can play bot seats, and nobody else can', () => {
+  const g = G.createGame('1', T0); const h = G.addPlayer(g, 'Me', T0); G.setUpTest(g, T0);
+  const real = G.addPlayer(g, 'Friend', T0); assert.equal(g.players.length, 7);
+  G.handle(g, h.secret, { type: 'start' }, T0);
+  const bots = g.players.filter((p) => p.bot), b = bots.find((p) => tgt(g, p).bot), v = tgt(g, b), next = v.target;
+  const seen = G.viewFor(g, h.secret, T0, b.id);
+  assert.equal(seen.me.id, b.id); assert.equal(seen.me.host, false); assert.equal(seen.dbg.as, b.id);
+  assert.equal(G.viewFor(g, h.secret, T0, real.id).me.id, h.id, 'never a real player');
+  assert.equal(G.viewFor(g, real.secret, T0, b.id).me.id, real.id); assert(!G.viewFor(g, real.secret, T0).dbg);
+  const c = { type: 'claim', id: 'z', round: 1, target: v.id, code: v.code, at: T0 + 1, as: b.id };
+  assert.throws(() => G.handle(g, real.secret, c, T0 + 1), /play as/);
+  assert.throws(() => G.handle(g, h.secret, { ...c, as: real.id }, T0 + 1), /play as/);
+  assert.equal(G.handle(g, h.secret, c, T0 + 1).message, 'Confirmed.'); assert.equal(b.target, next); assert.equal(v.killedBy, b.id);
+  G.handle(g, h.secret, { type: 'swap', seq: b.seq, as: b.id }, T0 + 2); assert(!b.freeSwap);
+  G.handle(g, h.secret, { type: 'dispute', as: v.id }, T0 + 3);
+  G.handle(g, h.secret, { type: 'resolve', player: v.id, undo: true }, T0 + 4); assert(v.alive); ring(g);
+  G.handle(g, h.secret, { type: 'leave', as: v.id }, T0 + 5); assert(!v.alive && !h.gone); ring(g);
+  g.debug = false; assert.throws(() => G.handle(g, h.secret, { type: 'swap', seq: b.seq, as: b.id }, T0 + 6), /play as/);
+});
+test('debug: skipping time opens swaps, then reshuffles, then ends the game', () => {
+  const g = G.createGame('1', T0); const h = G.addPlayer(g, 'Me', T0); G.setUpTest(g, T0); g.settings.limitMin = 60;
+  G.handle(g, h.secret, { type: 'start' }, T0);
+  const skip = (minutes) => G.handle(g, h.secret, { type: 'skip', minutes }, T0 + 10);
+  assert.throws(() => skip(7)); skip(30); G.handle(g, h.secret, { type: 'swap', seq: h.seq }, T0 + 10);
+  const t = h.target; skip(5); skip(5); assert.equal(h.target, t); skip(5); assert.notEqual(h.target, t); ring(g);
+  assert.equal(g.phase, 'playing'); skip(30); assert.equal(g.phase, 'finished');
+});
 test('random games always keep one valid ring', () => {
   for (let r = 0; r < 400; r++) {
     const g = game(3 + r % 10); let t = T0; const pend = [];

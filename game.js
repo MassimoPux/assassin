@@ -267,8 +267,27 @@ function leave(g, p, now) {
 
 // ---------- actions from phones ----------
 
+// In debug mode the host can sit in a bot's seat. Never a real player's.
+function botSeat(g, p, id) {
+  if (!id || !g.debug || !p || p.gone || g.hostId !== p.id) return null;
+  return g.players.find((q) => q.id === id && q.bot) || null;
+}
+const SEAT_ACTIONS = new Set(['claim', 'swap', 'dispute', 'leave']);
+
+// Debug: moves the whole game into the past, which is the same as time passing.
+function skipTime(g, ms) {
+  const back = (o, ...keys) => { for (const k of keys) if (o[k] != null) o[k] -= ms; };
+  back(g, 'startedAt', 'stallFrom', 'endsAt');
+  for (const p of g.players) { back(p, 'deadAt'); p.hist.forEach((h) => back(h, 'from', 'to')); p.wrong = p.wrong.map((t) => t - ms); }
+  g.log.forEach((e) => back(e, 'at'));
+}
+
 function handle(g, secret, body, now) {
-  const me = g.players.find((p) => p.secret === secret);
+  let me = g.players.find((p) => p.secret === secret);
+  if (body.as && SEAT_ACTIONS.has(body.type)) {
+    me = botSeat(g, me, body.as);
+    if (!me) throw new GameError("You can't play as them.");
+  }
   // Someone removed while offline can still hand in a kill they made before that.
   if (!me || (me.gone && body.type !== 'claim')) throw new GameError("You're not in this game.");
   const host = () => { if (g.hostId !== me.id) throw new GameError('Only the host can do that.'); };
@@ -302,6 +321,14 @@ function handle(g, secret, body, now) {
       const k = other();
       if (!k.alive) throw new GameError("They're out.");
       takeOut(g, byId(g, k.target), k, now, now, 'kill');
+      return {};
+    }
+    case 'skip': {
+      debug();
+      if (g.phase !== 'playing') throw new GameError("The game isn't running.");
+      if (![1, 5, 30].includes(body.minutes)) throw new GameError('Bad request.');
+      skipTime(g, body.minutes * MIN);
+      tick(g, now);
       return {};
     }
     case 'debugReshuffle': debug(); if (g.phase !== 'playing' || living(g).length < 4) throw new GameError('Needs 4 or more alive.'); reshuffle(g, now); return {};
@@ -355,9 +382,11 @@ function rejoin(g, code) {
 
 // ---------- what one phone is allowed to know ----------
 
-function viewFor(g, secret, now) {
-  const me = g.players.find((p) => p.secret === secret);
-  if (!me || me.gone) return null;
+function viewFor(g, secret, now, as) {
+  const real = g.players.find((p) => p.secret === secret);
+  if (!real || real.gone) return null;
+  const seat = botSeat(g, real, as);
+  const me = seat && !seat.gone ? seat : real; // exactly what that player's phone would show
   const isHost = g.hostId === me.id;
   const over = g.phase === 'finished';
   const showDeaths = over || (g.phase === 'playing' && g.settings.deaths === 'names');
@@ -381,8 +410,12 @@ function viewFor(g, secret, now) {
   }
   if (!me.alive) v.me.death = { by: nm(me.killedBy), task: me.deathTask, at: me.deadAt, out: me.out, dispute: me.dispute };
   if (isHost && g.phase !== 'lobby') v.disputes = g.players.filter((p) => p.dispute).map((p) => ({ id: p.id, name: p.name }));
-  if (isHost && g.debug && g.phase === 'playing') {
-    v.ring = living(g).map((p) => ({ id: p.id, name: p.name, target: nm(p.target), task: p.task, code: p.code }));
+  if (g.debug && g.hostId === real.id) { // the debug bar, on top of whichever phone is showing
+    v.dbg = {
+      as: me === real ? null : me.id, disputes: g.players.filter((p) => p.dispute).length,
+      seats: g.players.filter((p) => !p.gone && (p.bot || p === real)).map((p) => ({ id: p.id, name: p.name, you: p === real, alive: p.alive })),
+      ring: g.phase === 'playing' ? living(g).map((p) => ({ id: p.id, name: p.name, target: nm(p.target), task: p.task, code: p.code })) : null,
+    };
   }
   if (over) {
     v.end = {
@@ -396,4 +429,10 @@ function viewFor(g, secret, now) {
   return v;
 }
 
-module.exports = { GameError, MIN, TASKS, OPTIONS, createGame, addPlayer, handle, rejoin, tick, nextEvent, viewFor, living, stallAt };
+// A lobby ready for one person to test with.
+function setUpTest(g, now) {
+  g.debug = true;
+  for (let i = 0; i < 5; i++) handle(g, g.players[0].secret, { type: 'addBot' }, now);
+}
+
+module.exports = { setUpTest, GameError, MIN, TASKS, OPTIONS, createGame, addPlayer, handle, rejoin, tick, nextEvent, viewFor, living, stallAt };
