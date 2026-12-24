@@ -193,6 +193,20 @@ test('undoing the last kill after the winner has gone home does not trap anyone'
   G.handle(g, get(g, g.hostId).secret, { type: 'resolve', player: v.id, undo: true }, T0 + 4);
   assert.equal(g.phase, 'finished'); assert.deepEqual(g.winners, [v.id]);
 });
+test('host PIN: gets only the current host back in, with limited guesses', () => {
+  const g = game(5), h = g.players[0], p = g.players[1];
+  assert(G.hostRejoin(g, '1234', T0).fail);
+  for (const x of ['12', 'abcd', 1234, null]) assert.throws(() => G.handle(g, h.secret, { type: 'setPin', pin: x }, T0), /4 digits/);
+  assert.throws(() => G.handle(g, p.secret, { type: 'setPin', pin: '1111' }, T0), /Only the host/);
+  G.handle(g, h.secret, { type: 'setPin', pin: '0042' }, T0);
+  assert.equal(G.hostRejoin(g, '0042', T0).secret, h.secret);
+  for (const q of g.players) assert(!JSON.stringify(G.viewFor(g, q.secret, T0)).includes(h.pin)); assert(!JSON.stringify(g).includes('"0042"'));
+  for (let i = 0; i < 5; i++) assert(G.hostRejoin(g, '9999', T0).fail);
+  assert(G.hostRejoin(g, '0042', T0 + 9 * MIN).fail); assert.equal(G.hostRejoin(g, '0042', T0 + 11 * MIN).secret, h.secret);
+  G.handle(g, h.secret, { type: 'makeHost', player: p.id }, T0 + 12 * MIN);
+  assert(G.hostRejoin(g, '0042', T0 + 12 * MIN).fail, 'old host PIN stops working');
+  G.handle(g, p.secret, { type: 'setPin', pin: '7777' }, T0 + 12 * MIN); assert.equal(G.hostRejoin(g, '7777', T0 + 12 * MIN).secret, p.secret);
+});
 test('names: awkward characters are cleaned, and a repeated join gets the same seat', () => {
   const g = G.createGame('1', T0); const nm = (s) => G.addPlayer(g, s, T0).name;
   const cut = nm('Bartholomew Jay\u{1F451}\u{1F451}'); assert(cut.isWellFormed ? cut.isWellFormed() : true); assert.equal([...cut].length, 16);

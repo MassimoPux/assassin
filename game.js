@@ -348,6 +348,7 @@ function handle(g, secret, body, now) {
       tick(g, now);
       return {};
     }
+    case 'setPin': host(); setPin(me, body.pin); g.pinWrong = []; return { message: 'Host PIN saved.' };
     case 'debugReshuffle': debug(); if (g.phase !== 'playing' || living(g).length < 4) throw new GameError('Needs 4 or more alive.'); reshuffle(g, now); return {};
     case 'start': host(); start(g, now); return {};
     case 'swap': {
@@ -397,6 +398,26 @@ function rejoin(g, code) {
   return p.secret;
 }
 
+// The host's way back in from any phone: the game code and a PIN they chose.
+// Stored scrambled, since people reuse PINs.
+const scramble = (pin, salt) => crypto.scryptSync(pin, salt, 24).toString('hex');
+function setPin(p, pin) {
+  if (typeof pin !== 'string' || !/^\d{4}$/.test(pin)) throw new GameError('The host PIN needs to be 4 digits.');
+  const salt = crypto.randomBytes(8).toString('hex');
+  p.pin = `${salt}:${scramble(pin, salt)}`;
+}
+// Returns { fail } instead of throwing, so wrong guesses are saved and counted.
+function hostRejoin(g, pin, now) {
+  const p = byId(g, g.hostId);
+  if (!p || p.gone || !p.pin) return { fail: "This game's host hasn't set a PIN. Use a rejoin code instead." };
+  g.pinWrong = (g.pinWrong || []).filter((t) => now - t < 10 * MIN);
+  if (g.pinWrong.length >= 5) return { fail: 'Too many wrong PINs. Wait 10 minutes, or use a rejoin code.' };
+  const [salt, want] = p.pin.split(':');
+  if (scramble(String(pin || ''), salt) !== want) { g.pinWrong.push(now); return { fail: "That PIN isn't right." }; }
+  g.pinWrong = [];
+  return { secret: p.secret };
+}
+
 // ---------- what one phone is allowed to know ----------
 
 function viewFor(g, secret, now, as) {
@@ -426,6 +447,7 @@ function viewFor(g, secret, now, as) {
     });
   }
   if (!me.alive) v.me.death = { by: nm(me.killedBy), task: me.deathTask, at: me.deadAt, out: me.out, dispute: me.dispute };
+  if (isHost) v.me.hasPin = !!me.pin;
   if (isHost && g.phase !== 'lobby') v.disputes = g.players.filter((p) => p.dispute).map((p) => ({ id: p.id, name: p.name }));
   if (g.debug && g.hostId === real.id) { // the debug bar, on top of whichever phone is showing
     v.dbg = {
@@ -452,4 +474,4 @@ function setUpTest(g, now) {
   for (let i = 0; i < 5; i++) handle(g, g.players[0].secret, { type: 'addBot' }, now);
 }
 
-module.exports = { setUpTest, GameError, MIN, TASKS, OPTIONS, createGame, addPlayer, handle, rejoin, tick, nextEvent, viewFor, living, stallAt };
+module.exports = { setPin, hostRejoin, setUpTest, GameError, MIN, TASKS, OPTIONS, createGame, addPlayer, handle, rejoin, tick, nextEvent, viewFor, living, stallAt };

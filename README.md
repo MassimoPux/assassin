@@ -61,6 +61,10 @@ Only the host can do this, and only for bots. If real players join a debug game,
 - `public/*.woff2`: Doto, Sometype Mono and Jersey 10, all under the SIL Open Font License. Bundled so the game looks right offline.
 - `test/`: rules checks and an end-to-end test that crashes the server mid-game.
 
+## If the host's phone dies
+
+The host picks a 4-digit PIN when creating the game. On another phone (in a private tab if its owner is playing), choose **I was already in a game**, then enter the game code (it's in every player's menu) and the PIN. Five wrong PINs lock this for 10 minutes. A new host can set their own PIN from the menu.
+
 ## When the server is asleep
 
 Render's free servers sleep after 15 quiet minutes and take about a minute to wake. Players with a target keep their screen, with a small strip on top. Everyone else sees a ring that fills while they wait. A phone opening the game for the very first time still gets Render's own loading page, because the app isn't stored on it yet.

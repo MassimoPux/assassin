@@ -221,10 +221,15 @@ function home() {
     <p></p><button class="go">Join game</button></form>
     <div class="stack"><button class="link" data-act="tab" data-v="create">Host a new game</button><button class="link" data-act="tab" data-v="rejoin">I was already in a game</button></div>`
   : tab === 'create' ? `<form data-form="create"><label for="nm">Your name</label><input id="nm" name="name" maxlength="16" autocomplete="given-name" required>
-    <p></p><div class="stack"><button class="go">Create game</button><button name="test" value="1">Test on my own with bots</button></div></form><button class="link" data-act="tab" data-v="join">Back</button>`
+    <label for="pn">Host PIN</label><input id="pn" name="pin" class="code" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required>
+    <p class="muted small">Pick 4 digits you'll remember, but not your bank or phone PIN. If your phone dies, this gets you back in from another one.</p>
+    <div class="stack"><button class="go">Create game</button><button name="test" value="1" formnovalidate>Test on my own with bots</button></div></form><button class="link" data-act="tab" data-v="join">Back</button>`
   : `<form data-form="rejoin"><label for="rc">Rejoin code</label><input id="rc" name="code" placeholder="1234-ABCDEFGH" autocapitalize="characters" autocomplete="off" required>
     <p class="muted small">It's in your menu on the phone you joined with. If you've lost that phone, the host can give you a new code.</p>
-    <button class="go">Get back in</button></form><button class="link" data-act="tab" data-v="join">Back</button>`}`;
+    <button class="go">Get back in</button></form>
+    <form data-form="host"><h2>Are you the host?</h2><p class="muted small">You only need the game code and your host PIN. Anyone still playing can find the game code in their menu.</p>
+    <label for="hg">Game code</label><input id="hg" name="game" class="code" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required value="${code}">
+    <label for="pn">Host PIN</label><input id="pn" name="pin" class="code" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required><p></p><button class="go">Get back in as host</button></form><button class="link" data-act="tab" data-v="join">Back</button>`}`;
 }
 
 function lobby(v) {
@@ -232,6 +237,7 @@ function lobby(v) {
   const q = qrcode(0, 'M'); q.addData(link); q.make();
   return `<div class="center"><p class="muted">Game code</p><div class="gamecode dot-type">${v.game}</div><div class="qr" aria-label="QR code to join">${q.createSvgTag({ scalable: true, margin: 1 })}</div></div>
   <button data-act="share">Share join link</button>
+  ${pinNote(v)}
   ${h && !v.durable ? '<div class="note warn">No database is connected, so this game could be lost if the server restarts. See the README to add one.</div>' : ''}
   <h2>${plural(v.players.length, 'player')}</h2>
   <div>${v.players.map((p) => `<div class="row"><span>${esc(p.name)}${p.id === v.me.id ? ' <span class="tag">you</span>' : ''}${p.host ? ' <span class="tag">host</span>' : ''}</span>${h && p.id !== v.me.id ? `<button data-act="player" data-id="${p.id}">Manage</button>` : ''}</div>`).join('')}</div>
@@ -264,6 +270,7 @@ function playing(v) {
     <span class="under"><span class="back">Hold to see your target${isNew ? `<span class="new">${WHY[m.why] || 'Your first assignment'}</span>` : ''}</span><span class="face">Get ${esc(m.target.name)} to ${esc(m.task)}</span></span></button>
   <div class="stack"><button class="go" data-act="kill" ${pending ? 'disabled' : ''}>${pending ? 'Kill waiting to send' : 'I got them'}</button>
   <button data-act="swap" ${sw.can ? '' : 'disabled'}>${sw.free ? 'Swap this task (free after a change)' : sw.can ? 'Swap this task' : m.swapMs ? `Next task swap in ${cd(sw.next)}` : 'Task swaps are off'}</button></div>
+  ${pinNote(v)}
   <h2>If someone gets you</h2><p class="muted small">Quietly show them this code. Don't tell anyone else you're out.</p>
   <button class="card mini" data-hold="code" aria-label="Hold to see your death code"><span class="back">Hold for your death code</span><span class="face dot-type">${m.code}</span></button>
   ${v.endsAt ? `<p class="center muted small">Game ends in ${cd(v.endsAt)}</p>` : ''}
@@ -274,6 +281,7 @@ function dead(v) {
   const d = v.me.death;
   return `<div class="bar"><span><span class="led off"></span>${v.alive} still alive</span><button data-act="menu">Menu${v.disputes && v.disputes.length ? ` (${v.disputes.length})` : ''}</button></div>
   <h1>You're out</h1>
+  ${pinNote(v)}
   <p>${d.by ? `${esc(d.by)} got you${d.task ? '. Their task:' : '.'}` : 'You left the ring.'}</p>${d.task ? `<div class="note">Get them to ${esc(d.task)}</div>` : ''}
   <p class="muted">Keep it quiet. The rest of the party shouldn't know. You got ${plural(v.me.kills, 'kill')}, and the whole story is revealed here at the end.</p>
   ${d.out === 'kill' ? (d.dispute ? '<div class="note">Waiting for the host to decide.</div>' : '<button class="link" data-act="dispute">That was a mistake</button>') : ''}`;
@@ -297,6 +305,8 @@ function inviteScreen() {
   ${live ? `<div class="note warn">You're still alive in that game. To get back to it later you'll need this code:<br><span class="mono">${esc(v.me.rejoin)}</span></div>` : ''}
   <div class="stack"><button class="go" data-act="switchGame">Join game ${S.invite}</button><button data-act="stay">Stay in game ${esc(S.sess.game)}</button></div>`;
 }
+// Shown to a host with no PIN, such as someone who was just handed the role.
+const pinNote = (v) => (v.me.host && !v.me.hasPin && !v.debug ? '<div class="note"><b>You\'re the host.</b> Set a PIN so you can get back in if your phone dies.<p></p><button data-act="pin">Set a host PIN</button></div>' : '');
 const lostScreen = () => `<h1>Seat not found</h1><p>The host removed you, moved your seat to another phone, or the game was cleared.</p>
   <div class="stack"><button class="go" data-act="retry">Try again</button><button data-act="forget">Go to the start screen</button></div>`;
 
@@ -442,6 +452,8 @@ function menu() {
   const v = S.st, m = v.me, on = v.phase === 'playing';
   sheet(`<h2>Menu</h2>
   ${(v.disputes || []).map((d) => `<div class="note"><p><b>${esc(d.name)}</b> says their elimination was a mistake.</p><div class="pair"><button data-act="resolve" data-id="${d.id}" data-undo="1">Undo it</button><button data-act="resolve" data-id="${d.id}">Let it stand</button></div></div>`).join('')}
+  <p>Game code<br><span class="mono">${esc(v.game)}</span></p>
+  ${m.host ? `<button data-act="pin">${m.hasPin ? 'Change host PIN' : 'Set a host PIN'}</button><p class="muted small">${m.hasPin ? 'If your phone dies, open the game on another phone (use a private tab if its owner is playing), choose "I was already in a game", and enter the game code and your PIN.' : 'It gets you back in from another phone if yours dies.'}</p>` : ''}
   <p>Your rejoin code<br><span class="mono">${esc(m.rejoin)}</span></p>
   <p class="muted small">Closing the app never removes you. You only need this to switch phone or browser. Keep it private: it shows your target.</p>
   <button data-act="copyRejoin">Copy rejoin link</button>
@@ -493,6 +505,7 @@ function tools() {
 
 const ACTS = {
   reload: () => location.reload(),
+  pin: () => { sheet(`<form data-form="setPin"><h2>Host PIN</h2><p class="muted small">Pick 4 digits you'll remember, but not your bank or phone PIN.</p><label for="sp">New PIN</label><input id="sp" name="pin" class="code" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required><p></p><div class="stack"><button class="go">Save PIN</button>${CANCEL}</div></form>`); $('#sp').focus(); },
   stay: () => { S.invite = null; history.replaceState(null, '', '/'); render(); },
   switchGame: async () => { S.invite = null; if (S.st && S.st.phase === 'lobby' && S.online) await post('/api/action', { ...S.sess, type: 'leave' }).catch(() => {}); forget(); }, sit: (b) => sit(b.dataset.id), tools,
   skip: (b) => act('skip', { minutes: +b.dataset.n }),
@@ -533,6 +546,7 @@ document.addEventListener('change', async (e) => {
 document.addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target, d = Object.fromEntries(new FormData(f)), kind = f.dataset.form;
+  if (kind === 'setPin') { closeSheet(); await act('setPin', { pin: d.pin }); return; }
   if (kind === 'claim') {
     const id = randomId();
     save('claims', [...(load('claims') || []), { ...S.sess, ...(S.as ? { as: S.as } : {}), id, round: S.st.round, target: d.target, code: d.code, at: Math.round(now()), name: S.st.me.target.name }]);
@@ -542,7 +556,7 @@ document.addEventListener('submit', async (e) => {
   }
   const btn = $('button.go', f), label = btn.textContent;
   btn.disabled = true; btn.textContent = 'One moment…';
-  if (e.submitter && e.submitter.name === 'test') d.test = true;
+  if (e.submitter && e.submitter.name === 'test') { d.test = true; delete d.pin; }
   if (kind === 'join') { // same key if they have to press Join again, so they can't be locked out of their own name
     const same = S.joining && S.joining.game === d.game && S.joining.name === d.name;
     if (!same) S.joining = { game: d.game, name: d.name, key: randomId() };

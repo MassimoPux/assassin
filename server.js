@@ -98,6 +98,7 @@ async function api(req, res, route, query) {
       const g = G.createGame(code, now);
       const p = G.addPlayer(g, body.name, now);
       if (body.test) G.setUpTest(g, now);
+      else if (body.pin != null) G.setPin(p, body.pin);
       if (await store.create(code, g)) return send(res, 200, { game: code, secret: p.secret });
     }
     throw new G.GameError('No free game codes. Try again later.');
@@ -112,6 +113,12 @@ async function api(req, res, route, query) {
     if (!m) throw new G.GameError('A rejoin code looks like 1234-ABCDEFGH.');
     const secret = await store.update(m[1], (g) => G.rejoin(need(g), m[2]));
     return send(res, 200, { game: m[1], secret });
+  }
+  if (route === '/api/host') {
+    const code = cleanCode(body.game);
+    const out = await store.update(code, (g) => G.hostRejoin(need(g), body.pin, Date.now()));
+    if (out.fail) throw new G.GameError(out.fail);
+    return send(res, 200, { game: code, secret: out.secret });
   }
   if (route === '/api/action') {
     const out = await change(cleanCode(body.game), (g, now) => G.handle(g, body.secret, body, now));
